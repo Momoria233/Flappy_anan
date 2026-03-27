@@ -1,1 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 400"><rect x="5" y="0" width="50" height="370" fill="#73bf2e" stroke="#558022" stroke-width="2"/><rect x="0" y="370" width="60" height="30" fill="#73bf2e" stroke="#558022" stroke-width="2"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 400">
+  <defs>
+    <pattern id="fence_pattern_top" x="0" y="10" width="60" height="60" patternUnits="userSpaceOnUse">
+      <!-- Vertical bars -->
+      <rect x="4" y="0" width="12" height="60" fill="#3a3d40" />
+      <rect x="4" y="0" width="2" height="60" fill="#606468" />
+      <rect x="14" y="0" width="2" height="60" fill="#1f2123" />
+      
+      <rect x="24" y="0" width="12" height="60" fill="#3a3d40" />
+      <rect x="24" y="0" width="2" height="60" fill="#606468" />
+      <rect x="34" y="0" width="2" height="60" fill="#1f2123" />
+      
+      <rect x="44" y="0" width="12" height="60" fill="#3a3d40" />
+      <rect x="44" y="0" width="2" height="60" fill="#606468" />
+      <rect x="54" y="0" width="2" height="60" fill="#1f2123" />
+      
+      <!-- Horizontal crossbar -->
+      <rect x="0" y="25" width="60" height="12" fill="#3a3d40" />
+      <rect x="0" y="25" width="60" height="2" fill="#606468" />
+      <rect x="0" y="35" width="60" height="2" fill="#1f2123" />
+      
+      <!-- Rivets -->
+      <rect x="8" y="29" width="4" height="4" fill="#1f2123" /><rect x="8" y="29" width="2" height="2" fill="#606468" />
+      <rect x="28" y="29" width="4" height="4" fill="#1f2123" /><rect x="28" y="29" width="2" height="2" fill="#606468" />
+      <rect x="48" y="29" width="4" height="4" fill="#1f2123" /><rect x="48" y="29" width="2" height="2" fill="#606468" />
+    </pattern>
+  </defs>
+
+  <!-- Fence Body -->
+  <rect x="0" y="0" width="60" height="370" fill="url(#fence_pattern_top)" />
+  
+  <!-- Bottom Horizontal Bar -->
+  <rect x="0" y="370" width="60" height="20" fill="#3a3d40" />
+  <rect x="0" y="370" width="60" height="2" fill="#606468" />
+  <rect x="0" y="388" width="60" height="2" fill="#1f2123" />
+  <!-- Rivets -->
+  <rect x="8" y="378" width="4" height="4" fill="#1f2123" /><rect x="8" y="378" width="2" height="2" fill="#606468" />
+  <rect x="28" y="378" width="4" height="4" fill="#1f2123" /><rect x="28" y="378" width="2" height="2" fill="#606468" />
+  <rect x="48" y="378" width="4" height="4" fill="#1f2123" /><rect x="48" y="378" width="2" height="2" fill="#606468" />
+  
+  <!-- Spikes pointing down -->
+  <rect x="4" y="390" width="12" height="5" fill="#3a3d40" />
+  <rect x="6" y="395" width="8" height="5" fill="#3a3d40" />
+  <rect x="4" y="390" width="2" height="5" fill="#606468" />
+  <rect x="6" y="395" width="2" height="5" fill="#606468" />
+  <rect x="14" y="390" width="2" height="5" fill="#1f2123" />
+  <rect x="12" y="395" width="2" height="5" fill="#1f2123" />
+  
+  <rect x="24" y="390" width="12" height="5" fill="#3a3d40" />
+  <rect x="26" y="395" width="8" height="5" fill="#3a3d40" />
+  <rect x="24" y="390" width="2" height="5" fill="#606468" />
+  <rect x="26" y="395" width="2" height="5" fill="#606468" />
+  <rect x="34" y="390" width="2" height="5" fill="#1f2123" />
+  <rect x="32" y="395" width="2" height="5" fill="#1f2123" />
+  
+  <rect x="44" y="390" width="12" height="5" fill="#3a3d40" />
+  <rect x="46" y="395" width="8" height="5" fill="#3a3d40" />
+  <rect x="44" y="390" width="2" height="5" fill="#606468" />
+  <rect x="46" y="395" width="2" height="5" fill="#606468" />
+  <rect x="54" y="390" width="2" height="5" fill="#1f2123" />
+  <rect x="52" y="395" width="2" height="5" fill="#1f2123" />
+</svg>

@@ -32,6 +32,7 @@ let currentUser = "";
 let attemptsLeft = 3;
 let lastTime = 0;
 let pipeSpawnTimer = 0;
+let speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
 
 // Leaderboard and Data Management
 function getLeaderboard() {
@@ -89,19 +90,21 @@ function getUserBestScore(username) {
 
 // Load Images
 const resources = {
-    bird: 'resources/bird.svg',
-    bg: 'resources/bg.svg',
-    ground: 'resources/ground.svg',
-    pipe_top: 'resources/pipe_top.svg',
-    pipe_bottom: 'resources/pipe_bottom.svg',
-    start: 'resources/start.svg',
-    gameover: 'resources/gameover.svg',
-    ...Object.fromEntries(Array.from({length: 10}, (_, i) => [i.toString(), `resources/${i}.svg`]))
+    ...GAME_RESOURCES.images,
+    ...Object.fromEntries(Array.from({length: GAME_RESOURCES.numbers.count}, (_, i) => [i.toString(), `${GAME_RESOURCES.numbers.prefix}${i}${GAME_RESOURCES.numbers.suffix}`]))
 };
+
+GAME_RESOURCES.birds.forEach((style, index) => {
+    resources[`bird_${index}_open`] = style.open;
+    resources[`bird_${index}_blink`] = style.blink;
+});
 
 const images = {};
 let loadedImages = 0;
-const totalImages = Object.keys(resources).length;
+// Note: totalImages should be calculated after adding bird styles
+let totalImages = Object.keys(resources).length;
+
+let currentBirdIndex = 0;
 
 function init() {
     console.log("Starting init...");
@@ -120,6 +123,14 @@ function init() {
         };
         images[key].onerror = (e) => {
             console.error(`Failed to load image: ${key}`, e);
+            // 即使加载失败也增加计数，防止游戏卡死无法启动
+            loadedImages++;
+            console.log(`Failed but skipped ${key}: ${loadedImages}/${totalImages}`);
+            if (loadedImages === totalImages) {
+                console.log("Image loading finished (with errors). Starting loop.");
+                lastTime = performance.now();
+                requestAnimationFrame(loop);
+            }
         };
     }
 }
@@ -136,7 +147,7 @@ let bg = {
     },
     update(dt) {
         if (currentState === 1) {
-            this.x = (this.x - GAME_CONFIG.bg.speed * dt) % this.w;
+            this.x = (this.x - GAME_CONFIG.bg.speed * speedMultiplier * dt) % this.w;
         }
     }
 };
@@ -152,7 +163,7 @@ let ground = {
     },
     update(dt) {
         if (currentState === 1) {
-            this.x = (this.x - GAME_CONFIG.ground.speed * dt) % this.w; // moving ground seamlessly
+            this.x = (this.x - GAME_CONFIG.ground.speed * speedMultiplier * dt) % this.w; // moving ground seamlessly
         }
     }
 };
@@ -166,11 +177,16 @@ const bird = {
     jump: GAME_CONFIG.bird.jump,
     speed: 0,
     rotation: 0,
+    lastFlapTime: 0,
     draw() {
         ctx.save();
         ctx.translate(this.x, this.y);
         ctx.rotate(this.rotation);
-        ctx.drawImage(images.bird, -this.w / 2, -this.h / 2, this.w, this.h);
+        // Task 3: 跳跃闭眼状态切换
+        const birdImage = (performance.now() - this.lastFlapTime < 100) 
+            ? images[`bird_${currentBirdIndex}_blink`] 
+            : images[`bird_${currentBirdIndex}_open`];
+        ctx.drawImage(birdImage, -this.w / 2, -this.h / 2, this.w, this.h);
         ctx.restore();
     },
     update(dt) {
@@ -186,12 +202,12 @@ const bird = {
 
             // 根据速度计算旋转角度 (Task 3)
             if (this.speed < 0) {
-                this.rotation = -25 * Math.PI / 180; // 向上跳跃时仰角固定
+                this.rotation = GAME_CONFIG.bird.rotation.minAngle * Math.PI / 180; // 向上跳跃时仰角固定
             } else {
                 // 向下掉落时随速度增加俯角，平滑过渡
                 let progress = this.speed / GAME_CONFIG.bird.maxFallSpeed;
-                let angle = -25 + (90 - (-25)) * progress;
-                if (angle > 90) angle = 90;
+                let angle = GAME_CONFIG.bird.rotation.minAngle + (GAME_CONFIG.bird.rotation.maxAngle - GAME_CONFIG.bird.rotation.minAngle) * progress;
+                if (angle > GAME_CONFIG.bird.rotation.maxAngle) angle = GAME_CONFIG.bird.rotation.maxAngle;
                 this.rotation = angle * Math.PI / 180;
             }
 
@@ -205,6 +221,7 @@ const bird = {
                     currentState = 2;
                     attemptsLeft--;
                     showScoreboard();
+                    updateBirdSelectionVisibility();
                 }
             }
             
@@ -218,6 +235,7 @@ const bird = {
     },
     flap() {
         this.speed = -this.jump;
+        this.lastFlapTime = performance.now();
     }
 };
 
@@ -241,7 +259,7 @@ const pipes = {
         if (currentState !== 1) return;
 
         pipeSpawnTimer += dt;
-        if (pipeSpawnTimer >= GAME_CONFIG.pipe.spawnInterval) {
+        if (pipeSpawnTimer >= GAME_CONFIG.pipe.spawnInterval / speedMultiplier) {
             pipeSpawnTimer = 0;
             const pipeHeight = canvas.height;
             // 提取魔数 minHeight (Task 4.2)
@@ -259,7 +277,7 @@ const pipes = {
         const pipeHeight = canvas.height;
         for (let i = 0; i < this.items.length; i++) {
             let p = this.items[i];
-            p.x -= this.dx * dt;
+            p.x -= this.dx * speedMultiplier * dt;
 
             // Collision Detection (Task 2: 纯AABB碰撞，加入hitboxPad)
             const birdLeft = bird.x - bird.w / 2 + GAME_CONFIG.bird.hitboxPadX;
@@ -278,6 +296,7 @@ const pipes = {
                     currentState = 2;
                     attemptsLeft--;
                     showScoreboard();
+                    updateBirdSelectionVisibility();
                 }
             }
 
@@ -285,6 +304,8 @@ const pipes = {
             if (p.x + this.w < birdLeft && !p.passed) {
                 score++;
                 p.passed = true;
+                speedMultiplier += GAME_CONFIG.difficulty.multiplierStep;
+                speedMultiplier = Math.min(speedMultiplier, GAME_CONFIG.difficulty.maxMultiplier);
             }
 
             if (p.x + this.w <= 0) {
@@ -346,6 +367,16 @@ const usernameInput = document.getElementById('username-input');
 const startGameBtn = document.getElementById('start-game-btn');
 const loginError = document.getElementById('login-error');
 
+const birdSelectionUI = document.getElementById('bird-selection');
+
+function updateBirdSelectionVisibility() {
+    if (currentState === 1) {
+        birdSelectionUI.classList.add('hidden');
+    } else {
+        birdSelectionUI.classList.remove('hidden');
+    }
+}
+
 function showScoreboard() {
     saveToLeaderboard(currentUser, score);
     renderLeaderboard(); // Update live leaderboard
@@ -395,7 +426,9 @@ startGameBtn.addEventListener('click', () => {
     bird.rotation = 0;
     pipes.reset();
     score = 0;
+    speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
     currentState = 0;
+    updateBirdSelectionVisibility();
 });
 
 restartBtn.addEventListener('click', (e) => {
@@ -406,6 +439,7 @@ restartBtn.addEventListener('click', (e) => {
         bird.y = GAME_CONFIG.canvas.height / 2;
         pipes.reset();
         score = 0;
+        speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
         currentState = 0;
         hideScoreboard();
     } else {
@@ -416,6 +450,7 @@ restartBtn.addEventListener('click', (e) => {
         renderLeaderboard();
         currentState = -1;
     }
+    updateBirdSelectionVisibility();
 });
 
 quitGameBtn.addEventListener('click', (e) => {
@@ -428,6 +463,7 @@ quitGameBtn.addEventListener('click', (e) => {
     mainMenu.classList.remove('hidden');
     renderLeaderboard();
     currentState = -1;
+    updateBirdSelectionVisibility();
 });
 
 // Control
@@ -437,11 +473,15 @@ function handleAction() {
         restartBtn.click();
         return;
     }
+    if (currentState === -1) {
+        return; // 主菜单不响应点击跳跃
+    }
     
     console.log(`Action triggered. Current state: ${currentState}`);
     switch (currentState) {
         case 0:
             currentState = 1;
+            updateBirdSelectionVisibility();
             bird.flap();
             break;
         case 1:
@@ -462,7 +502,7 @@ canvas.addEventListener('mousedown', () => {
 
 // Game Loop
 function draw() {
-    ctx.fillStyle = "#70c5ce";
+    ctx.fillStyle = "#1a233a";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     
     bg.draw();
@@ -497,5 +537,32 @@ function loop(timestamp) {
 }
 
 // Start
+function initBirdSelectionUI() {
+    const container = document.getElementById('bird-options-container');
+    if (!container) return;
+    
+    container.innerHTML = '';
+    GAME_RESOURCES.birds.forEach((birdStyle, index) => {
+        const img = document.createElement('img');
+        img.src = birdStyle.avatar || birdStyle.open; // Fallback to open if avatar is missing
+        img.className = `bird-option ${index === currentBirdIndex ? 'selected' : ''}`;
+        img.dataset.index = index;
+        img.alt = birdStyle.name;
+        
+        img.addEventListener('click', (e) => {
+            e.stopPropagation();
+            currentBirdIndex = index;
+            document.querySelectorAll('.bird-option').forEach(el => el.classList.remove('selected'));
+            img.classList.add('selected');
+        });
+        
+        container.appendChild(img);
+    });
+}
+
 renderLeaderboard();
+initBirdSelectionUI();
 init();
+if (typeof updateBirdSelectionVisibility === 'function') {
+    updateBirdSelectionVisibility();
+}
