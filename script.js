@@ -1,0 +1,501 @@
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 应用配置
+function resizeCanvas() {
+    canvas.width = GAME_CONFIG.canvas.width;
+    canvas.height = GAME_CONFIG.canvas.height;
+    
+    // Set container size to match canvas
+    const container = document.getElementById('game-container');
+    container.style.width = canvas.width + 'px';
+    container.style.height = canvas.height + 'px';
+    
+    if (typeof bg !== 'undefined' && bg) {
+        bg.w = canvas.width;
+        bg.h = canvas.height;
+    }
+    if (typeof ground !== 'undefined' && ground) {
+        ground.w = canvas.width;
+        ground.y = canvas.height - ground.h;
+    }
+}
+
+window.addEventListener('resize', resizeCanvas);
+
+// Game state
+let frames = 0;
+let score = 0;
+let bestScore = 0;
+let currentState = -1; // -1: main menu, 0: get ready, 1: playing, 2: game over
+let currentUser = "";
+let attemptsLeft = 3;
+let lastTime = 0;
+let pipeSpawnTimer = 0;
+
+// Leaderboard and Data Management
+function getLeaderboard() {
+    const data = localStorage.getItem('flappyLeaderboard');
+    return data ? JSON.parse(data) : [];
+}
+
+function saveToLeaderboard(username, score) {
+    let leaderboard = getLeaderboard();
+    const existingUserIndex = leaderboard.findIndex(u => u.name === username);
+    
+    if (existingUserIndex >= 0) {
+        if (score > leaderboard[existingUserIndex].score) {
+            leaderboard[existingUserIndex].score = score;
+        }
+    } else {
+        leaderboard.push({ name: username, score: score });
+    }
+    
+    // Sort descending and keep top 5
+    leaderboard.sort((a, b) => b.score - a.score);
+    leaderboard = leaderboard.slice(0, 5);
+    
+    localStorage.setItem('flappyLeaderboard', JSON.stringify(leaderboard));
+}
+
+function renderLeaderboard() {
+    const leaderboardList = document.getElementById('leaderboard-list');
+    const liveLeaderboardList = document.getElementById('live-leaderboard-list');
+    const leaderboard = getLeaderboard();
+    
+    const renderList = (listElement) => {
+        if (!listElement) return;
+        listElement.innerHTML = '';
+        if (leaderboard.length === 0) {
+            listElement.innerHTML = '<li>No records yet</li>';
+            return;
+        }
+        leaderboard.forEach((user, index) => {
+            const li = document.createElement('li');
+            li.innerHTML = `<span>#${index + 1} ${user.name}</span> <span>${user.score}</span>`;
+            listElement.appendChild(li);
+        });
+    };
+    
+    renderList(leaderboardList);
+    renderList(liveLeaderboardList);
+}
+
+function getUserBestScore(username) {
+    const leaderboard = getLeaderboard();
+    const user = leaderboard.find(u => u.name === username);
+    return user ? user.score : 0;
+}
+
+// Load Images
+const resources = {
+    bird: 'resources/bird.svg',
+    bg: 'resources/bg.svg',
+    ground: 'resources/ground.svg',
+    pipe_top: 'resources/pipe_top.svg',
+    pipe_bottom: 'resources/pipe_bottom.svg',
+    start: 'resources/start.svg',
+    gameover: 'resources/gameover.svg',
+    ...Object.fromEntries(Array.from({length: 10}, (_, i) => [i.toString(), `resources/${i}.svg`]))
+};
+
+const images = {};
+let loadedImages = 0;
+const totalImages = Object.keys(resources).length;
+
+function init() {
+    console.log("Starting init...");
+    resizeCanvas();
+    for (let key in resources) {
+        images[key] = new Image();
+        images[key].src = resources[key];
+        images[key].onload = () => {
+            loadedImages++;
+            console.log(`Loaded ${key}: ${loadedImages}/${totalImages}`);
+            if (loadedImages === totalImages) {
+                console.log("All images loaded. Starting loop.");
+                lastTime = performance.now();
+                requestAnimationFrame(loop);
+            }
+        };
+        images[key].onerror = (e) => {
+            console.error(`Failed to load image: ${key}`, e);
+        };
+    }
+}
+
+// Game Objects
+let bg = {
+    x: 0,
+    y: 0,
+    w: GAME_CONFIG.canvas.width,
+    h: GAME_CONFIG.canvas.height,
+    draw() {
+        ctx.drawImage(images.bg, this.x, this.y, this.w, this.h);
+        ctx.drawImage(images.bg, this.x + this.w, this.y, this.w, this.h);
+    },
+    update(dt) {
+        if (currentState === 1) {
+            this.x = (this.x - GAME_CONFIG.bg.speed * dt) % this.w;
+        }
+    }
+};
+
+let ground = {
+    x: 0,
+    y: GAME_CONFIG.canvas.height - GAME_CONFIG.ground.height, // 提取魔数
+    w: GAME_CONFIG.canvas.width,
+    h: GAME_CONFIG.ground.height,
+    draw() {
+        ctx.drawImage(images.ground, this.x, this.y, this.w, this.h);
+        ctx.drawImage(images.ground, this.x + this.w, this.y, this.w, this.h);
+    },
+    update(dt) {
+        if (currentState === 1) {
+            this.x = (this.x - GAME_CONFIG.ground.speed * dt) % this.w; // moving ground seamlessly
+        }
+    }
+};
+
+const bird = {
+    x: GAME_CONFIG.bird.startX,
+    y: GAME_CONFIG.canvas.height / 2,
+    w: GAME_CONFIG.bird.width,
+    h: GAME_CONFIG.bird.height,
+    gravity: GAME_CONFIG.bird.gravity,
+    jump: GAME_CONFIG.bird.jump,
+    speed: 0,
+    rotation: 0,
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+        ctx.drawImage(images.bird, -this.w / 2, -this.h / 2, this.w, this.h);
+        ctx.restore();
+    },
+    update(dt) {
+        if (currentState === 0) {
+            this.y = canvas.height / 2 + Math.cos(performance.now() / 200) * 5;
+            this.rotation = 0;
+        } else if (currentState === 1 || currentState === 2) {
+            this.speed += this.gravity * dt;
+            if (this.speed > GAME_CONFIG.bird.maxFallSpeed) {
+                this.speed = GAME_CONFIG.bird.maxFallSpeed;
+            }
+            this.y += this.speed * dt;
+
+            // 根据速度计算旋转角度 (Task 3)
+            if (this.speed < 0) {
+                this.rotation = -25 * Math.PI / 180; // 向上跳跃时仰角固定
+            } else {
+                // 向下掉落时随速度增加俯角，平滑过渡
+                let progress = this.speed / GAME_CONFIG.bird.maxFallSpeed;
+                let angle = -25 + (90 - (-25)) * progress;
+                if (angle > 90) angle = 90;
+                this.rotation = angle * Math.PI / 180;
+            }
+
+            // Ground collision (Task 2: 使用内边距 AABB)
+            const groundY = canvas.height - GAME_CONFIG.ground.height;
+            const birdBottom = this.y + this.h / 2 - GAME_CONFIG.bird.hitboxPadY;
+            
+            if (birdBottom >= groundY) {
+                this.y = groundY - this.h / 2 + GAME_CONFIG.bird.hitboxPadY;
+                if (currentState === 1) {
+                    currentState = 2;
+                    attemptsLeft--;
+                    showScoreboard();
+                }
+            }
+            
+            // Ceiling collision
+            const birdTop = this.y - this.h / 2 + GAME_CONFIG.bird.hitboxPadY;
+            if (birdTop <= 0) {
+                this.y = this.h / 2 - GAME_CONFIG.bird.hitboxPadY;
+                this.speed = 0;
+            }
+        }
+    },
+    flap() {
+        this.speed = -this.jump;
+    }
+};
+
+const pipes = {
+    items: [],
+    w: GAME_CONFIG.pipe.width,
+    gap: GAME_CONFIG.pipe.gap,
+    dx: GAME_CONFIG.pipe.dx,
+    draw() {
+        // pipe height should be large enough to cover the screen
+        const pipeHeight = canvas.height;
+        for (let i = 0; i < this.items.length; i++) {
+            let p = this.items[i];
+            let topY = p.y;
+            let bottomY = p.y + pipeHeight + this.gap;
+            ctx.drawImage(images.pipe_top, p.x, topY, this.w, pipeHeight);
+            ctx.drawImage(images.pipe_bottom, p.x, bottomY, this.w, pipeHeight);
+        }
+    },
+    update(dt) {
+        if (currentState !== 1) return;
+
+        pipeSpawnTimer += dt;
+        if (pipeSpawnTimer >= GAME_CONFIG.pipe.spawnInterval) {
+            pipeSpawnTimer = 0;
+            const pipeHeight = canvas.height;
+            // 提取魔数 minHeight (Task 4.2)
+            const maxPos = canvas.height - GAME_CONFIG.ground.height - this.gap - GAME_CONFIG.pipe.minHeight;
+            const minPos = GAME_CONFIG.pipe.minHeight;
+            const yPos = Math.random() * (maxPos - minPos) + minPos;
+            
+            this.items.push({
+                x: canvas.width,
+                y: yPos - pipeHeight,
+                passed: false
+            });
+        }
+
+        const pipeHeight = canvas.height;
+        for (let i = 0; i < this.items.length; i++) {
+            let p = this.items[i];
+            p.x -= this.dx * dt;
+
+            // Collision Detection (Task 2: 纯AABB碰撞，加入hitboxPad)
+            const birdLeft = bird.x - bird.w / 2 + GAME_CONFIG.bird.hitboxPadX;
+            const birdRight = bird.x + bird.w / 2 - GAME_CONFIG.bird.hitboxPadX;
+            const birdTop = bird.y - bird.h / 2 + GAME_CONFIG.bird.hitboxPadY;
+            const birdBottom = bird.y + bird.h / 2 - GAME_CONFIG.bird.hitboxPadY;
+
+            const pipeLeft = p.x;
+            const pipeRight = p.x + this.w;
+            const topPipeBottom = p.y + pipeHeight;
+            const bottomPipeTop = p.y + pipeHeight + this.gap;
+
+            if (birdRight > pipeLeft && birdLeft < pipeRight &&
+                (birdTop < topPipeBottom || birdBottom > bottomPipeTop)) {
+                if (currentState !== 2) {
+                    currentState = 2;
+                    attemptsLeft--;
+                    showScoreboard();
+                }
+            }
+
+            // Score update: 确保通过后只计分一次 (Task 4.3)
+            if (p.x + this.w < birdLeft && !p.passed) {
+                score++;
+                p.passed = true;
+            }
+
+            if (p.x + this.w <= 0) {
+                this.items.shift();
+                i--;
+            }
+        }
+    },
+    reset() {
+        this.items = [];
+        pipeSpawnTimer = 0;
+    }
+};
+
+const ui = {
+    drawReady() {
+        if (currentState === 0) {
+            ctx.drawImage(images.start, canvas.width / 2 - 100, canvas.height / 2 - 100, 200, 100);
+        }
+    },
+    drawGameOver() {
+        if (currentState === 2) {
+            ctx.drawImage(images.gameover, canvas.width / 2 - 100, canvas.height / 2 - 150, 200, 100);
+        }
+    },
+    drawScore() {
+        if (currentState === 1 || currentState === 2) {
+            // Hide in-game score when game is over and scoreboard is shown
+            if (currentState === 2) return;
+            
+            const scoreStr = score.toString();
+            const width = GAME_CONFIG.ui.scoreWidth;
+            const margin = GAME_CONFIG.ui.scoreMargin;
+            const height = GAME_CONFIG.ui.scoreHeight;
+            const totalWidth = scoreStr.length * width + (scoreStr.length - 1) * margin;
+            let startX = canvas.width / 2 - totalWidth / 2;
+
+            for (let i = 0; i < scoreStr.length; i++) {
+                ctx.drawImage(images[scoreStr[i]], startX, 50, width, height);
+                startX += width + margin;
+            }
+        }
+    }
+};
+
+// UI Elements
+const scoreboardUI = document.getElementById('scoreboard');
+const currentScoreUI = document.getElementById('current-score');
+const bestScoreUI = document.getElementById('best-score');
+const restartBtn = document.getElementById('restart-btn');
+const attemptsLeftUI = document.getElementById('attempts-left');
+const sideAttemptsUI = document.getElementById('side-attempts');
+const displayUsernameUI = document.getElementById('display-username');
+const quitGameBtn = document.getElementById('quit-game-btn');
+
+const mainMenu = document.getElementById('main-menu');
+const gameWrapper = document.getElementById('game-wrapper');
+const usernameInput = document.getElementById('username-input');
+const startGameBtn = document.getElementById('start-game-btn');
+const loginError = document.getElementById('login-error');
+
+function showScoreboard() {
+    saveToLeaderboard(currentUser, score);
+    renderLeaderboard(); // Update live leaderboard
+    bestScore = getUserBestScore(currentUser);
+    
+    currentScoreUI.innerText = score;
+    bestScoreUI.innerText = bestScore;
+    attemptsLeftUI.innerText = attemptsLeft;
+    sideAttemptsUI.innerText = attemptsLeft;
+    
+    if (attemptsLeft > 0) {
+        restartBtn.innerText = "PLAY AGAIN";
+    } else {
+        restartBtn.innerText = "HOME";
+    }
+    
+    scoreboardUI.classList.remove('hidden');
+}
+
+function hideScoreboard() {
+    scoreboardUI.classList.add('hidden');
+}
+
+// Event Listeners for Main Menu
+startGameBtn.addEventListener('click', () => {
+    const username = usernameInput.value.trim();
+    if (username.length === 0) {
+        loginError.classList.remove('hidden');
+        return;
+    }
+    
+    loginError.classList.add('hidden');
+    currentUser = username;
+    attemptsLeft = 3;
+    bestScore = getUserBestScore(currentUser);
+    
+    displayUsernameUI.innerText = currentUser;
+    sideAttemptsUI.innerText = attemptsLeft;
+    
+    mainMenu.classList.add('hidden');
+    gameWrapper.classList.remove('hidden');
+    renderLeaderboard();
+    
+    // Reset and start game
+    bird.y = GAME_CONFIG.canvas.height / 2;
+    bird.speed = 0;
+    bird.rotation = 0;
+    pipes.reset();
+    score = 0;
+    currentState = 0;
+});
+
+restartBtn.addEventListener('click', (e) => {
+    if (e) e.stopPropagation();
+    if (attemptsLeft > 0) {
+        bird.speed = 0;
+        bird.rotation = 0;
+        bird.y = GAME_CONFIG.canvas.height / 2;
+        pipes.reset();
+        score = 0;
+        currentState = 0;
+        hideScoreboard();
+    } else {
+        // Return to main menu
+        hideScoreboard();
+        gameWrapper.classList.add('hidden');
+        mainMenu.classList.remove('hidden');
+        renderLeaderboard();
+        currentState = -1;
+    }
+});
+
+quitGameBtn.addEventListener('click', (e) => {
+    if (e) e.stopPropagation();
+    if (currentState === 1 || currentState === 0) {
+        saveToLeaderboard(currentUser, score);
+    }
+    hideScoreboard();
+    gameWrapper.classList.add('hidden');
+    mainMenu.classList.remove('hidden');
+    renderLeaderboard();
+    currentState = -1;
+});
+
+// Control
+function handleAction() {
+    if (currentState === 2) {
+        // 确保死亡后点击能顺畅触发重新开始 (Task 4.1)
+        restartBtn.click();
+        return;
+    }
+    
+    console.log(`Action triggered. Current state: ${currentState}`);
+    switch (currentState) {
+        case 0:
+            currentState = 1;
+            bird.flap();
+            break;
+        case 1:
+            bird.flap();
+            break;
+    }
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+        handleAction();
+    }
+});
+
+canvas.addEventListener('mousedown', () => {
+    handleAction();
+});
+
+// Game Loop
+function draw() {
+    ctx.fillStyle = "#70c5ce";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    bg.draw();
+    pipes.draw();
+    ground.draw();
+    bird.draw();
+    ui.drawReady();
+    ui.drawGameOver();
+    ui.drawScore();
+}
+
+function update(dt) {
+    bird.update(dt);
+    bg.update(dt);
+    ground.update(dt);
+    pipes.update(dt);
+}
+
+function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = (timestamp - lastTime) / 1000; // 转换为秒
+    lastTime = timestamp;
+
+    // 防止因为切换标签页导致的dt过大
+    if (dt < 0.1) {
+        update(dt);
+    }
+    
+    draw();
+    frames++;
+    requestAnimationFrame(loop);
+}
+
+// Start
+renderLeaderboard();
+init();
