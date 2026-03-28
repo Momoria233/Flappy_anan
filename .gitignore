@@ -25,3 +25,8 @@ temp/
 *.swp
 *.swo
 .trae/
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
