@@ -3,21 +3,27 @@ const ctx = canvas.getContext('2d');
 
 // 应用配置
 function resizeCanvas() {
-    canvas.width = GAME_CONFIG.canvas.width;
-    canvas.height = GAME_CONFIG.canvas.height;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = GAME_CONFIG.canvas.width * dpr;
+    canvas.height = GAME_CONFIG.canvas.height * dpr;
+    
+    canvas.style.width = GAME_CONFIG.canvas.width + 'px';
+    canvas.style.height = GAME_CONFIG.canvas.height + 'px';
+    
+    ctx.scale(dpr, dpr);
     
     // Set container size to match canvas
     const container = document.getElementById('game-container');
-    container.style.width = canvas.width + 'px';
-    container.style.height = canvas.height + 'px';
+    container.style.width = GAME_CONFIG.canvas.width + 'px';
+    container.style.height = GAME_CONFIG.canvas.height + 'px';
     
     if (typeof bg !== 'undefined' && bg) {
-        bg.w = canvas.width;
-        bg.h = canvas.height;
+        bg.w = GAME_CONFIG.canvas.width;
+        bg.h = GAME_CONFIG.canvas.height;
     }
     if (typeof ground !== 'undefined' && ground) {
-        ground.w = canvas.width;
-        ground.y = canvas.height - ground.h;
+        ground.w = GAME_CONFIG.canvas.width;
+        ground.y = GAME_CONFIG.canvas.height - ground.h;
     }
 }
 
@@ -29,7 +35,6 @@ let score = 0;
 let bestScore = 0;
 let currentState = -1; // -1: main menu, 0: get ready, 1: playing, 2: game over
 let currentUser = "";
-let attemptsLeft = 3;
 let lastTime = 0;
 let pipeSpawnTimer = 0;
 let speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
@@ -191,7 +196,7 @@ const bird = {
     },
     update(dt) {
         if (currentState === 0) {
-            this.y = canvas.height / 2 + Math.cos(performance.now() / 200) * 5;
+            this.y = GAME_CONFIG.canvas.height / 2 + Math.cos(performance.now() / 200) * 5;
             this.rotation = 0;
         } else if (currentState === 1 || currentState === 2) {
             this.speed += this.gravity * dt;
@@ -212,14 +217,13 @@ const bird = {
             }
 
             // Ground collision (Task 2: 使用内边距 AABB)
-            const groundY = canvas.height - GAME_CONFIG.ground.height;
+            const groundY = GAME_CONFIG.canvas.height - GAME_CONFIG.ground.height;
             const birdBottom = this.y + this.h / 2 - GAME_CONFIG.bird.hitboxPadY;
             
             if (birdBottom >= groundY) {
                 this.y = groundY - this.h / 2 + GAME_CONFIG.bird.hitboxPadY;
                 if (currentState === 1) {
                     currentState = 2;
-                    attemptsLeft--;
                     showScoreboard();
                     updateBirdSelectionVisibility();
                 }
@@ -246,7 +250,7 @@ const pipes = {
     dx: GAME_CONFIG.pipe.dx,
     draw() {
         // pipe height should be large enough to cover the screen
-        const pipeHeight = canvas.height;
+        const pipeHeight = GAME_CONFIG.canvas.height;
         for (let i = 0; i < this.items.length; i++) {
             let p = this.items[i];
             let topY = p.y;
@@ -261,20 +265,20 @@ const pipes = {
         pipeSpawnTimer += dt;
         if (pipeSpawnTimer >= GAME_CONFIG.pipe.spawnInterval / speedMultiplier) {
             pipeSpawnTimer = 0;
-            const pipeHeight = canvas.height;
+            const pipeHeight = GAME_CONFIG.canvas.height;
             // 提取魔数 minHeight (Task 4.2)
-            const maxPos = canvas.height - GAME_CONFIG.ground.height - this.gap - GAME_CONFIG.pipe.minHeight;
+            const maxPos = GAME_CONFIG.canvas.height - GAME_CONFIG.ground.height - this.gap - GAME_CONFIG.pipe.minHeight;
             const minPos = GAME_CONFIG.pipe.minHeight;
             const yPos = Math.random() * (maxPos - minPos) + minPos;
             
             this.items.push({
-                x: canvas.width,
+                x: GAME_CONFIG.canvas.width,
                 y: yPos - pipeHeight,
                 passed: false
             });
         }
 
-        const pipeHeight = canvas.height;
+        const pipeHeight = GAME_CONFIG.canvas.height;
         for (let i = 0; i < this.items.length; i++) {
             let p = this.items[i];
             p.x -= this.dx * speedMultiplier * dt;
@@ -294,7 +298,6 @@ const pipes = {
                 (birdTop < topPipeBottom || birdBottom > bottomPipeTop)) {
                 if (currentState !== 2) {
                     currentState = 2;
-                    attemptsLeft--;
                     showScoreboard();
                     updateBirdSelectionVisibility();
                 }
@@ -323,12 +326,12 @@ const pipes = {
 const ui = {
     drawReady() {
         if (currentState === 0) {
-            ctx.drawImage(images.start, canvas.width / 2 - 100, canvas.height / 2 - 100, 200, 100);
+            ctx.drawImage(images.start, GAME_CONFIG.canvas.width / 2 - 100, GAME_CONFIG.canvas.height / 2 - 100, 200, 100);
         }
     },
     drawGameOver() {
         if (currentState === 2) {
-            ctx.drawImage(images.gameover, canvas.width / 2 - 100, canvas.height / 2 - 150, 200, 100);
+            ctx.drawImage(images.gameover, GAME_CONFIG.canvas.width / 2 - 100, GAME_CONFIG.canvas.height / 2 - 150, 200, 100);
         }
     },
     drawScore() {
@@ -341,7 +344,7 @@ const ui = {
             const margin = GAME_CONFIG.ui.scoreMargin;
             const height = GAME_CONFIG.ui.scoreHeight;
             const totalWidth = scoreStr.length * width + (scoreStr.length - 1) * margin;
-            let startX = canvas.width / 2 - totalWidth / 2;
+            let startX = GAME_CONFIG.canvas.width / 2 - totalWidth / 2;
 
             for (let i = 0; i < scoreStr.length; i++) {
                 ctx.drawImage(images[scoreStr[i]], startX, 50, width, height);
@@ -356,8 +359,7 @@ const scoreboardUI = document.getElementById('scoreboard');
 const currentScoreUI = document.getElementById('current-score');
 const bestScoreUI = document.getElementById('best-score');
 const restartBtn = document.getElementById('restart-btn');
-const attemptsLeftUI = document.getElementById('attempts-left');
-const sideAttemptsUI = document.getElementById('side-attempts');
+const scoreboardQuitBtn = document.getElementById('scoreboard-quit-btn');
 const displayUsernameUI = document.getElementById('display-username');
 const quitGameBtn = document.getElementById('quit-game-btn');
 
@@ -384,14 +386,8 @@ function showScoreboard() {
     
     currentScoreUI.innerText = score;
     bestScoreUI.innerText = bestScore;
-    attemptsLeftUI.innerText = attemptsLeft;
-    sideAttemptsUI.innerText = attemptsLeft;
     
-    if (attemptsLeft > 0) {
-        restartBtn.innerText = "PLAY AGAIN";
-    } else {
-        restartBtn.innerText = "HOME";
-    }
+    restartBtn.innerText = "PLAY AGAIN";
     
     scoreboardUI.classList.remove('hidden');
 }
@@ -409,12 +405,11 @@ startGameBtn.addEventListener('click', () => {
     }
     
     loginError.classList.add('hidden');
+    localStorage.setItem('flappyLastUser', username);
     currentUser = username;
-    attemptsLeft = 3;
     bestScore = getUserBestScore(currentUser);
     
     displayUsernameUI.innerText = currentUser;
-    sideAttemptsUI.innerText = attemptsLeft;
     
     mainMenu.classList.add('hidden');
     gameWrapper.classList.remove('hidden');
@@ -433,27 +428,18 @@ startGameBtn.addEventListener('click', () => {
 
 restartBtn.addEventListener('click', (e) => {
     if (e) e.stopPropagation();
-    if (attemptsLeft > 0) {
-        bird.speed = 0;
-        bird.rotation = 0;
-        bird.y = GAME_CONFIG.canvas.height / 2;
-        pipes.reset();
-        score = 0;
-        speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
-        currentState = 0;
-        hideScoreboard();
-    } else {
-        // Return to main menu
-        hideScoreboard();
-        gameWrapper.classList.add('hidden');
-        mainMenu.classList.remove('hidden');
-        renderLeaderboard();
-        currentState = -1;
-    }
+    bird.speed = 0;
+    bird.rotation = 0;
+    bird.y = GAME_CONFIG.canvas.height / 2;
+    pipes.reset();
+    score = 0;
+    speedMultiplier = GAME_CONFIG.difficulty.initialMultiplier;
+    currentState = 0;
+    hideScoreboard();
     updateBirdSelectionVisibility();
 });
 
-quitGameBtn.addEventListener('click', (e) => {
+const handleQuit = (e) => {
     if (e) e.stopPropagation();
     if (currentState === 1 || currentState === 0) {
         saveToLeaderboard(currentUser, score);
@@ -464,7 +450,12 @@ quitGameBtn.addEventListener('click', (e) => {
     renderLeaderboard();
     currentState = -1;
     updateBirdSelectionVisibility();
-});
+};
+
+quitGameBtn.addEventListener('click', handleQuit);
+if (scoreboardQuitBtn) {
+    scoreboardQuitBtn.addEventListener('click', handleQuit);
+}
 
 // Control
 function handleAction() {
@@ -492,6 +483,7 @@ function handleAction() {
 
 document.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
+        e.preventDefault();
         handleAction();
     }
 });
@@ -500,10 +492,15 @@ canvas.addEventListener('mousedown', () => {
     handleAction();
 });
 
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault(); // 防止双击缩放或其他默认行为
+    handleAction();
+}, { passive: false });
+
 // Game Loop
 function draw() {
     ctx.fillStyle = "#1a233a";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, GAME_CONFIG.canvas.width, GAME_CONFIG.canvas.height);
     
     bg.draw();
     pipes.draw();
@@ -562,6 +559,10 @@ function initBirdSelectionUI() {
 
 renderLeaderboard();
 initBirdSelectionUI();
+const lastUser = localStorage.getItem('flappyLastUser');
+if (lastUser) {
+    usernameInput.value = lastUser;
+}
 init();
 if (typeof updateBirdSelectionVisibility === 'function') {
     updateBirdSelectionVisibility();
